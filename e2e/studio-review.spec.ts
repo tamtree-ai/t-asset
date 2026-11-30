@@ -114,16 +114,16 @@ test("2. the owner makes a review link with a message", async ({ page }) => {
   link = await page.getByLabel("Review link").inputValue();
   passcode = (await page.getByLabel("Passcode", { exact: true }).inputValue()).replace(/\s/g, "");
   expect(link).toMatch(/\/review\/[\w-]{20,}$/);
-  expect(passcode).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+  expect(passcode).toMatch(/^\d{4}$/);
   await expect(page.getByLabel("Message to send")).toContainText("Passcode:");
 });
 
-test("3. a guest is stopped by the gate, then gets in and says who they are", async ({ browser }) => {
+test("3. a guest is stopped by the gate, then the digit passcode alone opens the room", async ({ browser }) => {
   guest = await newGuest(browser);
   await guest.goto(link);
   await expect(guest.getByRole("heading", { name: "Round one" })).toBeVisible();
 
-  await guest.getByLabel("Passcode").fill("ZZZZZ2");
+  await guest.getByLabel("Passcode").fill(passcode === "0000" ? "1111" : "0000");
   await guest.getByRole("button", { name: "Open the review" }).click();
   await expect(guest.locator("#passcode-error")).toContainText("isn't right");
 
@@ -132,10 +132,6 @@ test("3. a guest is stopped by the gate, then gets in and says who they are", as
 
   await guest.getByLabel("Passcode").fill(passcode);
   await guest.getByRole("button", { name: "Open the review" }).click();
-  await expect(guest.getByRole("heading", { name: /Who.s reviewing/ })).toBeVisible();
-  await guest.getByLabel("Your name").fill("Sam Lee");
-  await guest.getByLabel("Your email").fill(`sam-${stamp}@example.com`);
-  await guest.getByRole("button", { name: "Continue" }).click();
 
   // The room: the message, the options, the image.
   await expect(guest.getByText("A message from")).toBeVisible();
@@ -200,7 +196,7 @@ test("5. the owner answers on the asset page, the guest sees it and quotes the a
   await page.goto(imageAssetUrl);
   const thread = page.getByRole("article", { name: "Comment 1" });
   await expect(thread).toContainText("The logo is too small here");
-  await expect(thread).toContainText("Sam Lee");
+  await expect(thread).toContainText(CLIENT);
   await thread.getByRole("button", { name: "Reply", exact: true }).click();
   await thread.getByLabel("Write a reply").fill("Good catch, doubling it for v2");
   await thread.getByRole("button", { name: "Reply", exact: true }).click();
@@ -254,7 +250,7 @@ test("6. a comment on a video is pinned to a frame, and clicking it goes back to
   await thread.getByRole("button", { name: /Pin at 0:01/ }).click();
   await expect.poll(() => guest.evaluate(() => (document.querySelector("video") as HTMLVideoElement).currentTime)).toBeGreaterThan(1.4);
   await expect.poll(() => guest.evaluate(() => (document.querySelector("video") as HTMLVideoElement).currentTime)).toBeLessThan(1.8);
-  await expect(guest.getByRole("button", { name: "Comment 1 by Sam Lee" })).toBeVisible();
+  await expect(guest.getByRole("button", { name: `Comment 1 by ${CLIENT}` })).toBeVisible();
 });
 
 test("7. the guest can't download the original yet, and asks for changes, which uses a round", async ({ page }) => {
@@ -376,9 +372,6 @@ test("12. the page doesn't scroll sideways on a phone", async ({ browser, page }
   await phone.goto(url);
   await phone.getByLabel("Passcode").fill(code);
   await phone.getByRole("button", { name: "Open the review" }).click();
-  await phone.getByLabel("Your name").fill("Phone Tester");
-  await phone.getByLabel("Your email").fill(`phone-${stamp}@example.com`);
-  await phone.getByRole("button", { name: "Continue" }).click();
   // On a phone the work fills the screen; the message and comments live in the panel sheet.
   await expect(phone.getByRole("button", { name: /^Comments/ }).first()).toBeVisible();
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

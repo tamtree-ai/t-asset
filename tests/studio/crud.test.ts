@@ -166,7 +166,7 @@ describe("shares (owner side)", () => {
     expect(share.tokenHash).not.toContain(token);
     expect(share.tokenEnc).not.toContain(token);
     expect(share.passcodeEnc).not.toContain(passcode);
-    expect(passcode).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(passcode).toMatch(/^\d{4}$/);
     const found = await m.shares.getShare(a.orgId, share.id);
     expect(m.shares.shareSecrets(found!.share, "https://studio.test")).toMatchObject({ token, passcode, url: `https://studio.test/review/${token}` });
     expect(await m.shares.getShare(b.orgId, share.id)).toBeNull();

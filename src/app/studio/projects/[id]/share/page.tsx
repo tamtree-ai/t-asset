@@ -30,7 +30,7 @@ export default async function NewSharePage({ params, searchParams }: { params: P
             projectId={id}
             assets={assets.map((a) => ({ id: a.id, title: a.title, kind: a.kind, hasVersion: !!a.latest }))}
             invoices={invoices}
-            initial={{ title: project.name, message: "", notes: [], expiresAt: "", downloadPolicy: "after_approval", invoiceId: null, watermark: true, commentsOpen: true, versionMode: "latest", assetIds: ready.some((a) => a.id === sp.asset) ? [sp.asset!] : ready.map((a) => a.id) }}
+            initial={{ title: project.name, message: "", notes: [], expiresAt: "", downloadPolicy: "after_approval", invoiceId: null, commentsOpen: true, versionMode: "latest", assetIds: ready.some((a) => a.id === sp.asset) ? [sp.asset!] : ready.map((a) => a.id) }}
           />
         )}
       </Page>

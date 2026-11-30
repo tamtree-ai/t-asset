@@ -1,7 +1,8 @@
 import { Ended } from "@/components/review/Ended";
 import { Gate } from "@/components/review/Gate";
-import { Identify } from "@/components/review/Identify";
 import { Workspace } from "@/components/review/Workspace";
+import { decrypt } from "@/lib/studio/crypto";
+import { isDigitPasscode } from "@/lib/studio/passcode";
 import type { ReviewApi } from "@/lib/studio/room-types";
 import { touchReviewer } from "@/services/studio/access";
 import { getBrand } from "@/services/studio/brand";
@@ -28,8 +29,10 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   if (g.kind === "ended") return <Ended token={token} studioName={brand.studioName} hasLogo={hasLogo} supportEmail={brand.supportEmail} website={brand.website} reason={g.reason} />;
 
   const clientName = await projectClientName(g.share.projectId);
-  if (g.kind === "gate") return <Gate token={token} studioName={brand.studioName} hasLogo={hasLogo} title={g.share.title} clientName={clientName} />;
-  if (g.kind === "identify") return <Identify token={token} studioName={brand.studioName} hasLogo={hasLogo} />;
+  if (g.kind === "gate") {
+    const code = decrypt(g.share.passcodeEnc);
+    return <Gate token={token} studioName={brand.studioName} hasLogo={hasLogo} title={g.share.title} clientName={clientName} digits={isDigitPasscode(code)} length={code.length} />;
+  }
 
   const { share, reviewer } = g;
   await touchReviewer(reviewer.id);

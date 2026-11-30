@@ -3,10 +3,10 @@
 import { cookies, headers } from "next/headers";
 
 import { type ActionResult, guard, StudioError } from "@/lib/studio/errors";
-import { clientIp, findShareByToken, identify, limitOrThrow, sessionCookieName, SESSION_DAYS, touchReviewer, unlockShare } from "@/services/studio/access";
+import { clientIp, findShareByToken, limitOrThrow, sessionCookieName, SESSION_DAYS, touchReviewer, unlockShare } from "@/services/studio/access";
 import { addReply, addRoot, type Author, type CommentView, deleteOwn, editComment, guestScope, listThreads, setResolved } from "@/services/studio/comments";
 import { decide, type DecideInput } from "@/services/studio/decisions";
-import { requireReviewer, requireSession } from "@/services/studio/guest";
+import { requireReviewer } from "@/services/studio/guest";
 
 async function meta() {
   const h = await headers();
@@ -26,17 +26,6 @@ export async function unlockAction(token: string, passcode: string): Promise<Act
       maxAge: SESSION_DAYS * 86_400,
       expires: expiresAt,
     });
-    return undefined;
-  });
-}
-
-export async function identifyAction(token: string, name: string, email: string): Promise<ActionResult> {
-  return guard(async () => {
-    const ctx = await requireSession(token);
-    if (!ctx) throw new StudioError("Your session has ended. Reload the page and enter the passcode again.");
-    const m = await meta();
-    await limitOrThrow("identify", `${ctx.share.id}:${m.ip ?? "unknown"}`, "joining");
-    await identify(ctx.share, ctx.session.id, { name, email });
     return undefined;
   });
 }

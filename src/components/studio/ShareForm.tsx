@@ -15,7 +15,6 @@ export type ShareFormValues = {
   expiresAt: string;
   downloadPolicy: "none" | "after_approval" | "always" | "after_payment";
   invoiceId: string | null;
-  watermark: boolean;
   commentsOpen: boolean;
   versionMode: "latest" | "pinned";
   assetIds: string[];
@@ -104,7 +103,7 @@ export function ShareForm({
           </select>
         </Field>
         {v.downloadPolicy === "after_payment" && (
-          <Field label="Invoice that unlocks the files" hint={invoices.length ? "Mark it paid on the invoice page and the files unlock on the client's next click. The watermark stays until then too." : "Issue an invoice for this client first: a draft can't unlock files."}>
+          <Field label="Invoice that unlocks the files" hint={invoices.length ? "Mark it paid on the invoice page and the files unlock on the client's next click." : "Issue an invoice for this client first: a draft can't unlock files."}>
             <select className={inputCls} value={v.invoiceId ?? ""} onChange={(e) => set("invoiceId", e.target.value || null)}>
               <option value="">Pick an invoice</option>
               {invoices.map((i) => (
@@ -116,10 +115,6 @@ export function ShareForm({
           </Field>
         )}
         <div className="flex flex-col justify-end gap-2.5 text-[13px] text-fg-2">
-          <label className="flex items-center gap-2.5">
-            <input type="checkbox" checked={v.watermark} onChange={(e) => set("watermark", e.target.checked)} />
-            Watermark the previews
-          </label>
           <label className="flex items-center gap-2.5">
             <input type="checkbox" checked={v.commentsOpen} onChange={(e) => set("commentsOpen", e.target.checked)} />
             Comments are open

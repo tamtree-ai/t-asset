@@ -52,7 +52,7 @@ Every `/api/tamtree/*` call needs `Authorization: Bearer $TAMTREE_API_TOKEN`. Er
 | video | `poster` | image/jpeg | A frame from about 10% in, same size as the preview |
 | video | `thumb` | image/webp | The poster, long edge at most 480 px |
 
-Every file gets its watermarked twin. The share decides which one the client sees. The sizes keep the free 1 GB Blob store and its 10 GB of monthly transfer going.
+Every file gets its watermarked twin, but the room no longer shows it: studios render their own watermarks into what they upload, so every link shows the clean `preview` (migration 0006 turned the per-link watermark off). The sizes keep the free 1 GB Blob store and its 10 GB of monthly transfer going.
 
 ## Complete
 
@@ -88,9 +88,12 @@ The owner reads the message next to a Retry button, so write it for them.
 
 ## Webhook signature
 
-Headers:
-- `x-tasset-timestamp`: Unix seconds
-- `x-tasset-signature`: `sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<raw body>` keyed with `TAMTREE_WEBHOOK_SECRET`
+Headers (two pairs, the same values):
+- `x-tamtree-timestamp` and `x-tasset-timestamp`: Unix seconds
+- `x-tamtree-signature` and `x-tasset-signature`: `sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<raw body>` keyed with `TAMTREE_WEBHOOK_SECRET`
+
+The `x-tamtree-*` pair is what a Tamtree Webhook Trigger reads with Verify sender set to Signed, so the trigger checks
+it with no code step. The `x-tasset-*` pair stays for flows built before 2026-11-09.
 
 Refuse a bad signature, or a timestamp more than 5 minutes off. `verifyWebhook` in `src/lib/tamtree.ts` does exactly this.
 

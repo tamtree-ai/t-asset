@@ -146,21 +146,18 @@ test("3. the owner makes a link that unlocks the files when the invoice is paid"
   passcode = (await page.getByLabel("Passcode", { exact: true }).inputValue()).replace(/\s/g, "");
 });
 
-test("4. the guest sees a watermarked logo and locked files, pins page 2 of the guide, and approves", async ({ browser }) => {
+test("4. the guest sees the logo as uploaded, with no watermark, and locked files, pins page 2 of the guide, and approves", async ({ browser }) => {
   guest = await newGuest(browser);
   await guest.goto(link);
   await guest.getByLabel("Passcode").fill(passcode);
   await guest.getByRole("button", { name: "Open the review" }).click();
-  await guest.getByLabel("Your name").fill("Alex Brand");
-  await guest.getByLabel("Your email").fill(`alex-${stamp}@example.com`);
-  await guest.getByRole("button", { name: "Continue" }).click();
 
   await guest.getByRole("combobox", { name: "Asset" }).selectOption({ label: "Logo" });
   const img = guest.locator("img[alt*='Logo, Main, version 1']");
   await expect(img).toBeVisible();
   const preview = await guest.request.get((await img.getAttribute("src"))!);
-  expect(preview.headers()["content-type"]).toMatch(/^image\/(webp|png)$/);
-  expect(Buffer.compare(await preview.body(), logo)).not.toBe(0);
+  // No Tasset watermark: the room shows the logo exactly as uploaded.
+  expect(Buffer.compare(await preview.body(), logo)).toBe(0);
 
   const files = guest.getByRole("region", { name: "Files" });
   await expect(files).toContainText("primary-logo — SVG");

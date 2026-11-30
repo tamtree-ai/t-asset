@@ -79,7 +79,7 @@ export default async function CertificatePage({ params }: { params: Promise<{ id
                   {d.fileSha256 !== file.sha256 && <div className="mt-0.5 font-normal text-[#b42318]">The file’s fingerprint differs from the current file.</div>}
                 </td>
                 <td className="py-2.5 pr-3">{d.signedName}</td>
-                <td className="py-2.5 pr-3">{d.email}</td>
+                <td className="py-2.5 pr-3">{d.email || "—"}</td>
                 <td className="num py-2.5 pr-3">{when(d.createdAt)}</td>
                 <td className="py-2.5 text-[12px] text-[#6b6b73]">
                   {d.ip ?? "unknown address"}

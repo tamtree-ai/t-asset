@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { AssetSettings } from "@/components/studio/AssetForms";
 import { AutoRefresh } from "@/components/studio/AutoRefresh";
 import { Deliverables } from "@/components/studio/Deliverables";
-import { MakeWatermark } from "@/components/studio/MakeWatermark";
 import { bytesLabel, Empty, Page, primaryBtn, quietBtn, StatusLine, Title } from "@/components/studio/kit";
 import { releaseFormAction } from "../../release-actions";
 import { StudioHeader } from "@/components/studio/StudioHeader";
@@ -21,7 +20,6 @@ import { getBrand } from "@/services/studio/brand";
 import { getClient } from "@/services/studio/clients";
 import { listThreads, ownerScope } from "@/services/studio/comments";
 import { type Deliverable, listDeliverables } from "@/services/studio/deliverables";
-import { needsWatermark } from "@/services/studio/files";
 import { latestSignoffs } from "@/services/studio/room-data";
 
 export const dynamic = "force-dynamic";
@@ -97,7 +95,6 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
             )}
             {version ? (
               <>
-                {needsWatermark(version.file) && <MakeWatermark fileId={version.file.id} variationId={variation.id} />}
                 {version.file.processing !== "ready" && <ProcessingNotice fileId={version.file.id} assetId={id} state={version.file.processing} error={version.file.error} />}
                 {!version.releasedAt && (
                   <form action={releaseFormAction} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3">

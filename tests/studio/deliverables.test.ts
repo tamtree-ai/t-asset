@@ -60,8 +60,6 @@ async function fixture(over: Record<string, unknown> = {}) {
 
 async function signIn(f: Fx) {
   const ok = await access.unlockShare(f.token, f.passcode, { ip: `10.2.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, ua: "t" });
-  const session = (await access.sessionFor(f.share, ok.sessionToken))!;
-  await access.identify(f.share, session.id, { name: "Sam", email: `s${Math.random().toString(36).slice(2)}@x.co` });
   jar.clear();
   jar.set(access.sessionCookieName(f.share.id), ok.sessionToken);
 }
@@ -215,9 +213,9 @@ describe("a share that waits on an invoice", () => {
     const events = await c.db.select().from(c.schema.studioEvents).where(eq(c.schema.studioEvents.shareId, f.share.id));
     const downloads = events.filter((e) => e.type === "file.downloaded");
     expect(downloads).toHaveLength(2);
-    expect(downloads.every((e) => e.actorLabel === "Sam")).toBe(true);
+    expect(downloads.every((e) => e.actorLabel === "Acme")).toBe(true);
     const { describeEvent } = await import("@/services/studio/events");
-    expect(downloads.map((e) => describeEvent(e))).toContain("Sam downloaded “primary-logo — SVG” on Banner · Main v1");
+    expect(downloads.map((e) => describeEvent(e))).toContain("Acme downloaded “primary-logo — SVG” on Banner · Main v1");
   });
 });
 

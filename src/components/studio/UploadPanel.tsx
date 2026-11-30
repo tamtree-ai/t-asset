@@ -163,9 +163,9 @@ export function UploadPanel({ assetId, variationId, kind, nextNumber }: { assetI
         <p className="text-[12px] text-fg-muted">
           Up to {LIMITS[kind].label}.
           {kind === "image"
-            ? " PNG or JPG. Your browser makes the watermarked preview clients see until they approve."
+            ? " PNG or JPG. Clients see it exactly as uploaded."
             : kind === "document"
-              ? " Your browser turns every page into a low-resolution, watermarked proof. Clients never get the real PDF until you allow downloads."
+              ? " Your browser turns every page into a low-resolution proof. Clients never get the real PDF until you allow downloads."
               : " Tamtree makes the previews after the upload."}
         </p>
         <button type="button" className={quietBtn} disabled={busy} onClick={() => input.current?.click()}>

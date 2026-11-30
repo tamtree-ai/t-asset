@@ -34,7 +34,8 @@ export const shareInput = z
   downloadPolicy: z.enum(["none", "after_approval", "always", "after_payment"]),
   /** The invoice whose payment unlocks downloads; only kept under `after_payment`. */
   invoiceId: z.string().uuid().nullable().optional(),
-  watermark: z.boolean(),
+  /** Off unless asked: clients see the files as uploaded, with any watermark the studio rendered into them. */
+  watermark: z.boolean().default(false),
   commentsOpen: z.boolean(),
   versionMode: z.enum(["latest", "pinned"]),
   assetIds: z.array(z.string().uuid()).min(1, "Pick at least one asset to share.").max(50),
@@ -170,7 +171,10 @@ export async function updateShare(orgId: string, shareId: string, raw: ShareInpu
 export async function regeneratePasscode(orgId: string, shareId: string): Promise<string> {
   const existing = await getShare(orgId, shareId);
   if (!existing) throw new StudioError("That review link was not found.");
-  const passcode = newPasscode();
+  // Only 10,000 codes: never hand back the one it replaces, or "new passcode" would change nothing.
+  const old = decrypt(existing.share.passcodeEnc);
+  let passcode = newPasscode();
+  while (passcode === old) passcode = newPasscode();
   await db.transaction(async (tx) => {
     await tx.update(schema.studioShares).set({ passcodeEnc: encrypt(passcode), updatedAt: new Date() }).where(eq(schema.studioShares.id, shareId));
     await tx.delete(schema.studioShareSessions).where(eq(schema.studioShareSessions.shareId, shareId));

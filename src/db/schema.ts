@@ -66,7 +66,7 @@ export const studioProjectStatus = pgEnum("studio_project_status", ["active", "p
 export const studioAssetKind = pgEnum("studio_asset_kind", ["image", "video", "document"]);
 export const studioVersionStatus = pgEnum("studio_version_status", ["in_review", "changes_requested", "approved"]);
 /** Notes on a version from whatever made it. A short cut by the shorts pipeline sets all of these. */
-export type VersionMeta = { source?: "upload" | "shorts"; why?: string; hook?: string; closing?: string; durationS?: number; shortId?: string };
+export type VersionMeta = { source?: "upload" | "shorts" | "api"; /** Review API: release to the client once the upload completes. */ releaseOnComplete?: boolean; why?: string; hook?: string; closing?: string; durationS?: number; shortId?: string };
 /** `uploading`: the browser is still sending the original. `pending`: Tamtree is making the renditions. */
 export const studioProcessing = pgEnum("studio_processing", ["uploading", "pending", "ready", "failed"]);
 export const studioDownloadPolicy = pgEnum("studio_download_policy", ["none", "after_approval", "always", "after_payment"]);
@@ -189,9 +189,15 @@ export const studioAssets = pgTable(
     kind: studioAssetKind("kind").notNull(),
     sort: integer("sort").notNull().default(0),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * The producer's own name for it (Review API, planning/2026-11-08-review-loop §2.2), e.g.
+     * `tamshoot:project/8f2c…/script`. Unique per project here; the service also refuses one that
+     * another project of the same studio already holds.
+     */
+    externalRef: text("external_ref"),
     createdAt: createdAt(),
   },
-  (t) => [index("studio_assets_project").on(t.projectId)],
+  (t) => [index("studio_assets_project").on(t.projectId), uniqueIndex("studio_assets_project_external_ref").on(t.projectId, t.externalRef).where(sql`${t.externalRef} is not null`)],
 );
 
 /** A parallel design direction ("Option A"). Every asset has at least "Main". */
@@ -227,8 +233,16 @@ export const studioVersions = pgTable(
     releasedAt: timestamp("released_at", { withTimezone: true }).defaultNow(),
     /** What made it and why, for the reviewer. */
     meta: jsonb("meta").$type<VersionMeta>().notNull().default({}),
+    /** The producer's name for this version (Review API); creating it again returns this row. */
+    externalRef: text("external_ref"),
+    /** The version this one was made from (a render's script), in the same project (§5 of the review-loop design). */
+    builtFromVersionId: uuid("built_from_version_id").references((): AnyPgColumn => studioVersions.id, { onDelete: "set null" }),
   },
-  (t) => [uniqueIndex("studio_versions_variation_number").on(t.variationId, t.number)],
+  (t) => [
+    uniqueIndex("studio_versions_variation_number").on(t.variationId, t.number),
+    uniqueIndex("studio_versions_variation_external_ref").on(t.variationId, t.externalRef).where(sql`${t.externalRef} is not null`),
+    index("studio_versions_built_from").on(t.builtFromVersionId),
+  ],
 );
 
 /**
@@ -252,7 +266,8 @@ export const studioShares = pgTable(
     downloadPolicy: studioDownloadPolicy("download_policy").notNull().default("after_approval"),
     /** The invoice whose payment unlocks downloads under `after_payment`; must be for this project's client. */
     invoiceId: uuid("invoice_id").references((): AnyPgColumn => studioInvoices.id, { onDelete: "set null" }),
-    watermark: boolean("watermark").notNull().default(true),
+    /** Tasset's own tiled watermark over the previews. Off: studios render their own marks into what they upload. */
+    watermark: boolean("watermark").notNull().default(false),
     commentsOpen: boolean("comments_open").notNull().default(true),
     versionMode: studioVersionMode("version_mode").notNull().default("latest"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -393,8 +408,97 @@ export const studioEvents = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [index("studio_events_project").on(t.projectId, t.createdAt), index("studio_events_share").on(t.shareId, t.createdAt)],
+  (t) => [
+    index("studio_events_project").on(t.projectId, t.createdAt),
+    index("studio_events_share").on(t.shareId, t.createdAt),
+    // The hooks pull feed reads an org's newest events of a few types.
+    index("studio_events_org").on(t.orgId, t.createdAt),
+  ],
 );
+
+// ── Hooks ──────────────────────────────────────────────────────────────────
+// planning/2026-10-07-tasset-workflow-hooks §5.1, adopted by planning/2026-11-08-review-loop §3.
+// `studio_events` is the outbox: a push hook gets one delivery row per event it wants.
+export const hookMode = pgEnum("hook_mode", ["push", "pull"]);
+export const hookDeliveryStatus = pgEnum("hook_delivery_status", ["pending", "delivered", "failed"]);
+
+/** Any HTTPS endpoint (tamshoot, Tamtree, a customer's tool) told about studio events. At most 10 per studio. */
+export const hookSubscriptions = pgTable(
+  "hook_subscriptions",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    mode: hookMode("mode").notNull(),
+    /** Catalogue types (services/hooks/catalogue.ts); never empty. */
+    events: text("events").array().notNull(),
+    /** Push: where to POST, https only outside dev. */
+    url: text("url"),
+    /** Push: the signing secret, AES-GCM with STUDIO_SECRET (lib/studio/crypto.ts). */
+    secretEnc: text("secret_enc"),
+    /** Pull: sha256 of the feed bearer token. */
+    feedTokenHash: text("feed_token_hash").unique(),
+    /** The last 4 characters of the secret or token, shown after creation. */
+    credentialHint: text("credential_hint"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+    /** Short; never contains the secret. */
+    lastError: text("last_error"),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("hook_subscriptions_org").on(t.orgId),
+    check("hook_subscriptions_events_nonempty", sql`cardinality(${t.events}) > 0`),
+    check("hook_subscriptions_push_url", sql`${t.mode} <> 'push' or (${t.url} is not null and ${t.secretEnc} is not null)`),
+    check("hook_subscriptions_pull_token", sql`${t.mode} <> 'pull' or ${t.feedTokenHash} is not null`),
+  ],
+);
+
+/** One push of one event to one hook. Retried 1 h, 6 h, 24 h after a retryable failure, then `failed`. */
+export const hookDeliveries = pgTable(
+  "hook_deliveries",
+  {
+    eventId: uuid("event_id").notNull().references(() => studioEvents.id, { onDelete: "cascade" }),
+    subscriptionId: uuid("subscription_id").notNull().references(() => hookSubscriptions.id, { onDelete: "cascade" }),
+    status: hookDeliveryStatus("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastHttpStatus: integer("last_http_status"),
+    lastError: text("last_error"),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.subscriptionId] }),
+    index("hook_deliveries_due").on(t.status, t.nextAttemptAt),
+    index("hook_deliveries_subscription").on(t.subscriptionId, t.createdAt),
+  ],
+);
+
+/**
+ * Review API bearer tokens (`tt_live_…`), for producers such as tamshoot. Only the hash is kept;
+ * the token is shown once. Every API query is scoped to the token's org.
+ */
+export const studioApiTokens = pgTable(
+  "studio_api_tokens",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** The last 4 characters, so the owner can tell tokens apart. */
+    tokenHint: text("token_hint").notNull(),
+    scopes: text("scopes").array().$type<ApiScope[]>().notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("studio_api_tokens_org").on(t.orgId)],
+);
+export type ApiScope = "review:read" | "review:write";
 
 /** Fixed-window counters for the gate, sign-in, comment posting and identity creation. */
 export const studioRateLimits = pgTable(

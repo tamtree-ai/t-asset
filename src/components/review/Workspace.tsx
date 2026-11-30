@@ -7,6 +7,7 @@ import type { Annotation } from "@/lib/studio/annotation";
 import { counts } from "@/lib/studio/comment-filter";
 import { seekTarget } from "@/lib/studio/pins";
 import { canDownloadOriginal, lockNote, watermarked } from "@/lib/studio/policy";
+import { AssetRail } from "./AssetRail";
 import { BrandMark } from "./BrandMark";
 import { CommentRail } from "./CommentRail";
 import { Composer } from "./Composer";
@@ -344,6 +345,30 @@ export function Workspace(p: Props) {
     switchTo({ assetId: aid, variationId: v.id, versionId: v.versions[v.versions.length - 1]!.id });
   };
   const latestId = variation.versions[variation.versions.length - 1]!.id;
+  const assetIndex = assets.findIndex((a) => a.id === asset.id);
+  const showAssets = !p.hideSwitchers && assets.length > 1;
+  const goStep = (d: -1 | 1) => {
+    const next = assets[assetIndex + d];
+    if (next) goAsset(next.id);
+  };
+
+  // [ and ] move to the previous or next asset. Never while typing in a field or a dialog.
+  const stepRef = useRef(goStep);
+  useEffect(() => {
+    stepRef.current = goStep;
+  });
+  useEffect(() => {
+    if (!showAssets) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest("dialog"))) return;
+      if (e.key === "[") stepRef.current(-1);
+      if (e.key === "]") stepRef.current(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showAssets]);
 
   const src = fileUrl(audience, token, version.file.id, "preview");
   const download = version.canDownload ? fileUrl(audience, token, version.file.id, "original", true) : null;
@@ -358,6 +383,8 @@ export function Workspace(p: Props) {
 
   return (
     <div className={`flex overflow-hidden bg-room-surface ${p.embedded ? "relative h-[clamp(560px,78dvh,860px)] rounded-2xl border border-room-line" : "fixed inset-0"}`}>
+      {showAssets && <AssetRail assets={assets} currentId={asset.id} audience={audience} token={token} onPick={goAsset} />}
+
       {/* The work, edge to edge. Every control floats over it. */}
       <main className="stage relative flex min-w-0 flex-1 flex-col">
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:flex-nowrap sm:p-4">
@@ -380,6 +407,24 @@ export function Workspace(p: Props) {
                   </label>
                 ) : (
                   <span className="truncate px-3 text-[13px] font-semibold">{asset.title}</span>
+                )}
+                {assets.length > 1 && (
+                  <>
+                    <span aria-hidden className="mx-0.5 h-4 w-px bg-room-line" />
+                    <button type="button" aria-label="Previous asset" title="Previous asset ( [ )" disabled={assetIndex === 0} onClick={() => goStep(-1)} className={`${iconBtn} inline-flex disabled:opacity-30`}>
+                      <span className="inline-flex rotate-90">
+                        <IconChevron />
+                      </span>
+                    </button>
+                    <span className="num shrink-0 whitespace-nowrap px-0.5 text-[12px] text-room-fg-2" aria-live="polite">
+                      {assetIndex + 1} of {assets.length}
+                    </span>
+                    <button type="button" aria-label="Next asset" title="Next asset ( ] )" disabled={assetIndex === assets.length - 1} onClick={() => goStep(1)} className={`${iconBtn} inline-flex disabled:opacity-30`}>
+                      <span className="inline-flex -rotate-90">
+                        <IconChevron />
+                      </span>
+                    </button>
+                  </>
                 )}
                 {asset.variations.length > 1 && (
                   <>

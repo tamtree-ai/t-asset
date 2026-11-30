@@ -140,6 +140,18 @@ test("3. a guest is stopped by the gate, then the digit passcode alone opens the
   await expect(guest.getByRole("combobox", { name: "Asset" })).toBeVisible();
   await expect(guest.locator("img[alt*='version 1']").first()).toBeVisible();
 
+  // Every asset down the left, with how far the client has got; Next and ] move along, Previous comes back.
+  const rail = guest.getByRole("navigation", { name: "Assets" });
+  await expect(rail.getByRole("button")).toHaveCount(2);
+  await expect(rail).toContainText("0 of 2 reviewed");
+  await expect(guest.getByText("1 of 2", { exact: true })).toBeVisible();
+  await guest.screenshot({ path: "test-results/asset-rail.png" });
+  await guest.getByRole("button", { name: "Next asset" }).click();
+  await expect(guest.getByText("2 of 2", { exact: true })).toBeVisible();
+  await expect(rail.locator("[aria-current='true']")).toContainText("Launch teaser");
+  await guest.keyboard.press("[");
+  await expect(guest.getByText("1 of 2", { exact: true })).toBeVisible();
+
   // The session survives a reload: no gate.
   await guest.reload();
   await expect(guest.getByText("A message from")).toBeVisible();

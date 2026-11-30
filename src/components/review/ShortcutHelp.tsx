@@ -11,6 +11,7 @@ const KEYS: [string, string][] = [
   ["O", "Set the out point of a range"],
   ["+ / −", "Zoom in or out (images)"],
   ["0", "Fit the picture to the screen"],
+  ["[ / ]", "Previous or next asset"],
   ["?", "Show this list"],
 ];
 

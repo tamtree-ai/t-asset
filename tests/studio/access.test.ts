@@ -56,7 +56,8 @@ describe("the gate", () => {
     const rows = await c.db.select().from(c.schema.studioShareSessions).where(eq(c.schema.studioShareSessions.shareId, share.id));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.tokenHash).not.toBe(ok.sessionToken);
-    expect(rows[0]).toMatchObject({ reviewerId: null, ua: "agent" });
+    expect(rows[0]).toMatchObject({ ua: "agent" });
+    expect(rows[0]!.reviewerId).not.toBeNull();
   });
 
   it("locks after five wrong tries from one address, even for the right passcode, and counts per address and per share", async () => {
@@ -107,7 +108,7 @@ describe("sessions", () => {
     const a = await newShare();
     const b = await newShare();
     const ok = await access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "t" });
-    expect(await access.sessionFor(a.share, ok.sessionToken)).toMatchObject({ shareId: a.share.id, reviewer: null });
+    expect(await access.sessionFor(a.share, ok.sessionToken)).toMatchObject({ shareId: a.share.id, reviewer: { name: "Acme" } });
     expect(await access.sessionFor(b.share, ok.sessionToken)).toBeNull();
     expect(await access.sessionFor(a.share, "garbage")).toBeNull();
     expect(await access.sessionFor(a.share, undefined)).toBeNull();
@@ -161,35 +162,33 @@ describe("sessions", () => {
 });
 
 describe("identity", () => {
-  it("creates a reviewer, ties the session to them, and logs that they joined", async () => {
+  it("the passcode alone joins the share's guest, named after the client, and logs that they joined", async () => {
     const a = await newShare();
     const ok = await access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "t" });
-    const session = (await access.sessionFor(a.share, ok.sessionToken))!;
-    const r = await access.identify(a.share, session.id, { name: "  Sam   Lee ", email: " SAM@Acme.com " });
-    expect(r).toMatchObject({ name: "Sam Lee", email: "sam@acme.com" });
-    expect((await access.sessionFor(a.share, ok.sessionToken))!.reviewer!.id).toBe(r.id);
+    const r = (await access.sessionFor(a.share, ok.sessionToken))!.reviewer!;
+    expect(r).toMatchObject({ name: "Acme", email: access.GUEST_EMAIL });
     const events = await c.db.select().from(c.schema.studioEvents).where(and(eq(c.schema.studioEvents.shareId, a.share.id), eq(c.schema.studioEvents.type, "reviewer.joined")));
     expect(events).toHaveLength(1);
-    expect(events[0]!.actorLabel).toBe("Sam Lee");
+    expect(events[0]!.actorLabel).toBe("Acme");
   });
 
-  it("recognises the same email in the same share as the same person", async () => {
+  it("every browser with the passcode is the same guest", async () => {
     const a = await newShare();
-    const s1 = await access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "phone" });
-    const s2 = await access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "laptop" });
-    const first = await access.identify(a.share, (await access.sessionFor(a.share, s1.sessionToken))!.id, { name: "Sam", email: "sam@acme.com" });
-    const second = await access.identify(a.share, (await access.sessionFor(a.share, s2.sessionToken))!.id, { name: "Samuel", email: "SAM@acme.com" });
+    const [s1, s2] = await Promise.all([access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "phone" }), access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "laptop" })]);
+    const first = (await access.sessionFor(a.share, s1.sessionToken))!.reviewer!;
+    const second = (await access.sessionFor(a.share, s2.sessionToken))!.reviewer!;
     expect(second.id).toBe(first.id);
     expect(await c.db.select().from(c.schema.studioReviewers).where(eq(c.schema.studioReviewers.shareId, a.share.id))).toHaveLength(1);
   });
 
-  it("validates the name and email", async () => {
+  it("a session from before, still waiting on a name, joins the guest", async () => {
     const a = await newShare();
     const ok = await access.unlockShare(a.token, a.passcode, { ip: ip(), ua: "t" });
-    const id = (await access.sessionFor(a.share, ok.sessionToken))!.id;
-    await expect(access.identify(a.share, id, { name: "", email: "a@b.co" })).rejects.toThrow(/Enter your name/);
-    await expect(access.identify(a.share, id, { name: "x".repeat(61), email: "a@b.co" })).rejects.toThrow(/60 characters/);
-    await expect(access.identify(a.share, id, { name: "Sam", email: "not-an-email" })).rejects.toThrow(/email address/);
+    await c.db.update(c.schema.studioShareSessions).set({ reviewerId: null }).where(eq(c.schema.studioShareSessions.shareId, a.share.id));
+    const session = (await access.sessionFor(a.share, ok.sessionToken))!;
+    expect(session.reviewer).toBeNull();
+    expect((await access.joinAsGuest(a.share, session.id)).name).toBe("Acme");
+    expect((await access.sessionFor(a.share, ok.sessionToken))!.reviewer!.name).toBe("Acme");
   });
 });
 

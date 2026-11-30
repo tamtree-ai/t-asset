@@ -30,8 +30,6 @@ async function fixture(over: Record<string, unknown> = {}, kind: "image" | "vide
 
 async function signIn(f: Fx) {
   const ok = await access.unlockShare(f.token, f.passcode, { ip: `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, ua: "t" });
-  const session = (await access.sessionFor(f.share, ok.sessionToken))!;
-  await access.identify(f.share, session.id, { name: "Sam", email: `s${Math.random().toString(36).slice(2)}@x.co` });
   jar.clear();
   jar.set(access.sessionCookieName(f.share.id), ok.sessionToken);
 }
@@ -71,12 +69,12 @@ describe("who may fetch", () => {
     expect((await ask(b, b.v.fileId, "?r=preview")).status).toBe(401);
   });
 
-  it("not a session that has passed the gate but not given a name yet", async () => {
+  it("a session that has only passed the gate: the passcode is enough", async () => {
     const f = await fixture();
     const ok = await access.unlockShare(f.token, f.passcode, { ip: "10.9.9.9", ua: "t" });
     jar.clear();
     jar.set(access.sessionCookieName(f.share.id), ok.sessionToken);
-    expect((await ask(f, f.v.fileId, "?r=preview")).status).toBe(401);
+    expect((await ask(f, f.v.fileId, "?r=preview")).status).toBe(302);
   });
 
   it("not once the link is revoked", async () => {

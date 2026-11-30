@@ -84,9 +84,6 @@ test("2. the client's room doesn't show the draft", async ({ page, browser }) =>
   await guest.goto(link);
   await guest.getByLabel("Passcode").fill(passcode);
   await guest.getByRole("button", { name: "Open the review" }).click();
-  await guest.getByLabel("Your name").fill("Pat");
-  await guest.getByLabel("Your email").fill(`pat-${stamp}@example.com`);
-  await guest.getByRole("button", { name: "Continue" }).click();
   await expect(guest.getByRole("heading", { name: "Your work is on its way" })).toBeVisible();
   await expect(guest.locator("video")).toHaveCount(0);
 });

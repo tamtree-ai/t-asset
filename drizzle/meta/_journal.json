@@ -43,6 +43,13 @@
       "when": 1794175383134,
       "tag": "0005_hooks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796041762124,
+      "tag": "0006_no_tasset_watermark",
+      "breakpoints": true
     }
   ]
 }

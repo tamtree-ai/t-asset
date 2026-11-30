@@ -4,19 +4,24 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { unlockAction } from "@/app/review/[token]/actions";
-import { PASSCODE_ALPHABET, PASSCODE_LENGTH } from "@/lib/studio/passcode";
+import { LEGACY_PASSCODE_ALPHABET } from "@/lib/studio/passcode";
 
 import { BrandMark } from "./BrandMark";
 
-/** The passcode gate (plan §4.3 step 1). */
-export function Gate({ token, studioName, hasLogo, title, clientName }: { token: string; studioName: string; hasLogo: boolean; title: string; clientName: string | null }) {
+/**
+ * The passcode gate, the only step before the room: the right code opens it, with no name or email
+ * asked. `digits` is false only on a link made before digit passcodes, whose code has letters;
+ * `length` is this link's code length (4 now, 6 on older links).
+ */
+export function Gate({ token, studioName, hasLogo, title, clientName, digits, length }: { token: string; studioName: string; hasLogo: boolean; title: string; clientName: string | null; digits: boolean; length: number }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  // Only letters and digits the alphabet uses; the rest of what a person pastes ("abc-def", spaces) is dropped.
-  const clean = (s: string) => [...s.toUpperCase()].filter((c) => PASSCODE_ALPHABET.includes(c)).join("").slice(0, PASSCODE_LENGTH);
+  // Only what the code can contain; the rest of what a person pastes ("123-456", spaces) is dropped.
+  const allowed = digits ? "0123456789" : LEGACY_PASSCODE_ALPHABET;
+  const clean = (s: string) => [...s.toUpperCase()].filter((c) => allowed.includes(c)).join("").slice(0, length);
 
   return (
     <main className="stage flex flex-1 items-center justify-center px-4 py-10">
@@ -44,19 +49,20 @@ export function Gate({ token, studioName, hasLogo, title, clientName }: { token:
           <input
             id="passcode"
             autoFocus
-            autoComplete="off"
+            autoComplete="one-time-code"
             autoCapitalize="characters"
             spellCheck={false}
-            inputMode="text"
+            inputMode={digits ? "numeric" : "text"}
+            pattern={digits ? "[0-9]*" : undefined}
             value={code}
             onChange={(e) => setCode(clean(e.target.value))}
             aria-invalid={!!error}
             aria-describedby={error ? "passcode-error passcode-hint" : "passcode-hint"}
-            placeholder="ABC234"
+            placeholder={digits ? "0".repeat(length) : "ABC234"}
             className="num h-12 rounded-xl border border-room-line bg-room-bg px-4 text-center text-[22px] tracking-[0.35em] text-room-fg placeholder:text-room-muted/50"
           />
           <p id="passcode-hint" className="text-[12px] text-room-muted">
-            6 letters and numbers. Passcodes never use 0, 1, I, L or O, so they can’t be misread.
+            {digits ? `${length} digits.` : "6 letters and numbers. Passcodes never use 0, 1, I, L or O, so they can’t be misread."}
           </p>
           {error && (
             <p id="passcode-error" role="alert" className="text-[13px] text-[#b42318]">
@@ -64,7 +70,7 @@ export function Gate({ token, studioName, hasLogo, title, clientName }: { token:
             </p>
           )}
         </div>
-        <button type="submit" disabled={pending || code.length < PASSCODE_LENGTH} className="h-11 rounded-xl bg-brand text-[14px] font-semibold text-brand-ink hover:bg-brand-hover disabled:opacity-50">
+        <button type="submit" disabled={pending || code.length < length} className="h-11 rounded-xl bg-brand text-[14px] font-semibold text-brand-ink hover:bg-brand-hover disabled:opacity-50">
           {pending ? "Checking…" : "Open the review"}
         </button>
       </form>

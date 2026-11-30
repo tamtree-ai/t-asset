@@ -95,7 +95,7 @@ export function DecisionBar({
 
       <Modal open={dialog === "approve"} onClose={close} title={`Approve v${version.number}`}>
         <p className="text-[14px] leading-relaxed text-room-fg-2">
-          This signs off <b>{assetTitle}</b> v{version.number} for final production. It’s recorded with your name, email, the time and a fingerprint of this exact file.
+          This signs off <b>{assetTitle}</b> v{version.number} for final production. It’s recorded with your name, the time and a fingerprint of this exact file.
         </p>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-room-fg-2">
           Type your full name

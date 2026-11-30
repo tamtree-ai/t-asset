@@ -261,25 +261,23 @@ describe("events the loop needs", () => {
   it("share.opened on every sign-in, at most once per reviewer in 30 minutes", async () => {
     const access = await import("@/services/studio/access");
     const { share: s, token, passcode } = await c.share(org.orgId, org.memberId, t.projectId, [t.assetId]);
-    const signIn = async (name: string, email: string) => {
+    const signIn = async () => {
       const { sessionToken } = await access.unlockShare(token, passcode, { ip: `10.9.0.${Math.floor(Math.random() * 250)}`, ua: "t" });
-      const session = (await access.sessionFor(s, sessionToken))!;
-      return access.identify(s, session.id, { name, email });
+      return (await access.sessionFor(s, sessionToken))!.reviewer!;
     };
     const opened = async () => (await c.db.select().from(c.schema.studioEvents).where(eq(c.schema.studioEvents.shareId, s.id))).filter((e) => e.type === "share.opened");
 
-    const kim = await signIn("Kim", "kim@acme.co");
-    await signIn("Kim", "kim@acme.co");
-    await signIn("Ana", "ana@acme.co");
+    const guest = await signIn();
+    await signIn();
     const rows = await opened();
-    expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.payload.reviewerId === kim.id)!.payload).toMatchObject({ firstVisit: true });
-    // Over 30 minutes later, the same person counts again.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.payload).toMatchObject({ reviewerId: guest.id, firstVisit: true });
+    // Over 30 minutes later, the same guest counts again.
     await c.db.update(c.schema.studioEvents).set({ createdAt: new Date(Date.now() - 31 * 60_000) }).where(eq(c.schema.studioEvents.shareId, s.id));
-    await signIn("Kim", "kim@acme.co");
+    await signIn();
     const after = await opened();
-    expect(after).toHaveLength(3);
-    expect(after.filter((r) => r.payload.reviewerId === kim.id).some((r) => r.payload.firstVisit === false)).toBe(true);
+    expect(after).toHaveLength(2);
+    expect(after[1]!.payload).toMatchObject({ reviewerId: guest.id, firstVisit: false });
   });
 
   it("file.ready and file.failed carry the version; version.released lists its versions", async () => {

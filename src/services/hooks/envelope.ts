@@ -103,7 +103,7 @@ export async function buildEnvelopes(events: EventRow[]): Promise<Envelope[]> {
     const reviewer = reviewerById.get(str(p.reviewerId) ?? c?.authorReviewerId ?? "");
 
     const actor: Envelope["actor"] = reviewer
-      ? { kind: "reviewer", name: reviewer.name, email: reviewer.email }
+      ? { kind: "reviewer", name: reviewer.name, email: reviewer.email || null }
       : e.type === "owner.signed_in"
         ? { kind: "owner", name: e.actorLabel, email: str(p.email) }
         : e.type.startsWith("file.")

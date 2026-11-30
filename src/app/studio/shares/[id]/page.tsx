@@ -48,7 +48,7 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
               {reviewers.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-3 text-[13px]">
                   <span>
-                    <span className="font-medium">{r.name}</span> <span className="text-fg-muted">{r.email}</span>
+                    <span className="font-medium">{r.name}</span> {r.email && <span className="text-fg-muted">{r.email}</span>}
                   </span>
                   <span className="text-[12px] text-fg-muted">{r.lastSeenAt ? `Last seen ${ago(r.lastSeenAt)}` : "Joined"}</span>
                 </li>
@@ -73,7 +73,6 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
               expiresAt: share.expiresAt ? share.expiresAt.toISOString().slice(0, 10) : "",
               downloadPolicy: share.downloadPolicy,
               invoiceId: share.invoiceId,
-              watermark: share.watermark,
               commentsOpen: share.commentsOpen,
               versionMode: share.versionMode,
               assetIds: overview.assets.filter((a) => picked.has(a.id)).map((a) => a.id),

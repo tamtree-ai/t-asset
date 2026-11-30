@@ -1,7 +1,8 @@
 /**
  * The guest side of a share (plan §4.6): find a share by its URL token, check the passcode, keep a
- * session cookie, ask for a name and email once. Nothing here trusts the browser: the cookie is a
- * random token whose hash is looked up, and every call re-checks that the share is still live.
+ * session cookie. The passcode is all a guest gives: the session joins the share's one guest
+ * reviewer, named after the client, with no name or email asked. Nothing here trusts the browser:
+ * the cookie is a random token whose hash is looked up, and every call re-checks the share is live.
  */
 import "server-only";
 
@@ -60,8 +61,9 @@ export async function limitOrThrow(bucket: keyof typeof RULES, key: string, what
 }
 
 /**
- * Checks the passcode and opens a session. Wrong tries count per IP and share; the fifth locks the
- * gate until the window ends, and a right passcode doesn't unlock while locked.
+ * Checks the passcode and opens a session, already joined as the share's guest. Wrong tries count
+ * per IP and share; the fifth locks the gate until the window ends, and a right passcode doesn't
+ * unlock while locked.
  */
 export async function unlockShare(token: string, passcode: string, meta: { ip: string | null; ua: string | null }): Promise<{ sessionToken: string; shareId: string; expiresAt: Date }> {
   const share = await findShareByToken(token);
@@ -76,7 +78,8 @@ export async function unlockShare(token: string, passcode: string, meta: { ip: s
   }
   const sessionToken = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  await db.insert(schema.studioShareSessions).values({ shareId: share.id, tokenHash: hashToken(sessionToken), ip: meta.ip, ua: meta.ua?.slice(0, 300) ?? null, expiresAt });
+  const [session] = await db.insert(schema.studioShareSessions).values({ shareId: share.id, tokenHash: hashToken(sessionToken), ip: meta.ip, ua: meta.ua?.slice(0, 300) ?? null, expiresAt }).returning({ id: schema.studioShareSessions.id });
+  await joinAsGuest(share, session!.id);
   return { sessionToken, shareId: share.id, expiresAt };
 }
 
@@ -99,28 +102,42 @@ export async function sessionFor(share: ShareRow, cookieValue: string | undefine
   return { id: s.id, shareId: s.shareId, reviewer };
 }
 
-/** Same address in the same share = same person: a second browser or a cleared cookie keeps their comments. */
-export async function identify(share: ShareRow, sessionId: string, input: { name: string; email: string }): Promise<ReviewerRow> {
-  const name = input.name.trim().replace(/\s+/g, " ");
-  const email = input.email.trim().toLowerCase();
-  if (name.length < 1) throw new StudioError("Enter your name.");
-  if (name.length > 60) throw new StudioError("Keep your name under 60 characters.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new StudioError("Enter an email address.");
+/** The guest reviewer has no email; this is its key in the (share, email) index, so a share has at most one. */
+export const GUEST_EMAIL = "";
 
-  const [existing] = await db.select().from(schema.studioReviewers).where(and(eq(schema.studioReviewers.shareId, share.id), eq(schema.studioReviewers.email, email))).limit(1);
-  let reviewer = existing;
-  if (reviewer) {
-    await db.update(schema.studioReviewers).set({ name, lastSeenAt: new Date() }).where(eq(schema.studioReviewers.id, reviewer.id));
-    reviewer = { ...reviewer, name };
-  } else {
-    const [created] = await db.insert(schema.studioReviewers).values({ shareId: share.id, name, email, lastSeenAt: new Date() }).returning();
-    reviewer = created!;
-    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: name, type: "reviewer.joined", payload: { reviewerId: reviewer.id } });
+/** The name on the guest's comments and events: the project's client, else "Client". */
+async function guestName(share: ShareRow): Promise<string> {
+  const [row] = await db
+    .select({ name: schema.studioClients.name })
+    .from(schema.studioProjects)
+    .innerJoin(schema.studioClients, eq(schema.studioClients.id, schema.studioProjects.clientId))
+    .where(eq(schema.studioProjects.id, share.projectId))
+    .limit(1);
+  return row?.name?.trim().slice(0, 60) || "Client";
+}
+
+/**
+ * Ties a session to the share's guest reviewer, made on first use. Every browser that has the
+ * passcode is the same reviewer, so their comments and sign-offs sit together.
+ */
+export async function joinAsGuest(share: ShareRow, sessionId: string): Promise<ReviewerRow> {
+  const where = and(eq(schema.studioReviewers.shareId, share.id), eq(schema.studioReviewers.email, GUEST_EMAIL));
+  let [reviewer] = await db.select().from(schema.studioReviewers).where(where).limit(1);
+  const firstVisit = !reviewer;
+  if (!reviewer) {
+    // Two browsers unlocking at once: the second insert does nothing and reads the first one's row.
+    const [created] = await db
+      .insert(schema.studioReviewers)
+      .values({ shareId: share.id, name: await guestName(share), email: GUEST_EMAIL, lastSeenAt: new Date() })
+      .onConflictDoNothing()
+      .returning();
+    if (created) await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: created.name, type: "reviewer.joined", payload: { reviewerId: created.id } });
+    reviewer = created ?? (await db.select().from(schema.studioReviewers).where(where).limit(1))[0]!;
   }
   await db.update(schema.studioShareSessions).set({ reviewerId: reviewer.id }).where(eq(schema.studioShareSessions.id, sessionId));
-  // Every sign-in, new or returning, at most once per person per 30 minutes (a reload loop or a shared office computer).
+  // Every open, at most once per 30 minutes (a reload loop or a shared office computer).
   if (!(await openedRecently(share.id, reviewer.id))) {
-    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: name, type: "share.opened", payload: { reviewerId: reviewer.id, firstVisit: !existing } });
+    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: reviewer.name, type: "share.opened", payload: { reviewerId: reviewer.id, firstVisit } });
   }
   return reviewer;
 }

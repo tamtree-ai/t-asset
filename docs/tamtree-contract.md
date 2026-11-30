@@ -52,7 +52,7 @@ Every `/api/tamtree/*` call needs `Authorization: Bearer $TAMTREE_API_TOKEN`. Er
 | video | `poster` | image/jpeg | A frame from about 10% in, same size as the preview |
 | video | `thumb` | image/webp | The poster, long edge at most 480 px |
 
-Every file gets its watermarked twin. The share decides which one the client sees. The sizes keep the free 1 GB Blob store and its 10 GB of monthly transfer going.
+Every file gets its watermarked twin, but the room no longer shows it: studios render their own watermarks into what they upload, so every link shows the clean `preview` (migration 0006 turned the per-link watermark off). The sizes keep the free 1 GB Blob store and its 10 GB of monthly transfer going.
 
 ## Complete
 

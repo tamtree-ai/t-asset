@@ -266,7 +266,8 @@ export const studioShares = pgTable(
     downloadPolicy: studioDownloadPolicy("download_policy").notNull().default("after_approval"),
     /** The invoice whose payment unlocks downloads under `after_payment`; must be for this project's client. */
     invoiceId: uuid("invoice_id").references((): AnyPgColumn => studioInvoices.id, { onDelete: "set null" }),
-    watermark: boolean("watermark").notNull().default(true),
+    /** Tasset's own tiled watermark over the previews. Off: studios render their own marks into what they upload. */
+    watermark: boolean("watermark").notNull().default(false),
     commentsOpen: boolean("comments_open").notNull().default(true),
     versionMode: studioVersionMode("version_mode").notNull().default("latest"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),

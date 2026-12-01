@@ -5,7 +5,7 @@
  */
 import "server-only";
 
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notInArray } from "drizzle-orm";
 
 import { db, schema } from "@/db";
 
@@ -25,6 +25,8 @@ export type EventType =
   | "decision.changes_requested"
   | "reviewer.joined"
   | "share.opened"
+  | "share.visited"
+  | "share.passcode_failed"
   | "invoice.issued"
   | "invoice.revised"
   | "invoice.paid"
@@ -43,22 +45,29 @@ type Db = Pick<typeof db, "insert" | "select">;
  * same transaction and are sent after the response, so after the commit. `dispatch: false` leaves
  * them for the sweep.
  */
+/** Where a guest acted from: their browser session, if they have one, and the request's address and user agent. */
+export type Origin = { sessionId?: string | null; ip?: string | null; ua?: string | null };
+
 export async function logEvent(
-  e: { orgId: string; projectId?: string | null; shareId?: string | null; actorLabel: string; type: EventType; payload?: Record<string, unknown> },
+  e: { orgId: string; projectId?: string | null; shareId?: string | null; actorLabel: string; type: EventType; payload?: Record<string, unknown>; origin?: Origin },
   conn: Db = db,
   opts: { dispatch?: boolean } = {},
 ): Promise<string> {
+  const o = e.origin;
   const [row] = await conn
     .insert(schema.studioEvents)
-    .values({ orgId: e.orgId, projectId: e.projectId ?? null, shareId: e.shareId ?? null, actorLabel: e.actorLabel, type: e.type, payload: e.payload ?? {} })
+    .values({ orgId: e.orgId, projectId: e.projectId ?? null, shareId: e.shareId ?? null, actorLabel: e.actorLabel, type: e.type, payload: e.payload ?? {}, sessionId: o?.sessionId ?? null, ip: o?.ip ?? null, ua: o?.ua?.slice(0, 300) ?? null })
     .returning({ id: schema.studioEvents.id });
   const keys = await queueDeliveries({ id: row!.id, orgId: e.orgId, type: e.type }, conn);
   if (opts.dispatch !== false) dispatchAfterResponse(keys);
   return row!.id;
 }
 
+/** Shown in the project's log, not in the short Activity lists: every load of a passcode page, mostly link previews. */
+export const LOG_ONLY: readonly EventType[] = ["share.visited"];
+
 export async function listEvents(orgId: string, scope: { projectId?: string; shareId?: string }, limit = 50) {
-  const where = [eq(schema.studioEvents.orgId, orgId)];
+  const where = [eq(schema.studioEvents.orgId, orgId), notInArray(schema.studioEvents.type, [...LOG_ONLY])];
   if (scope.projectId) where.push(eq(schema.studioEvents.projectId, scope.projectId));
   if (scope.shareId) where.push(eq(schema.studioEvents.shareId, scope.shareId));
   return db.select().from(schema.studioEvents).where(and(...where)).orderBy(desc(schema.studioEvents.createdAt)).limit(limit);
@@ -75,6 +84,10 @@ export function describeEvent(e: { type: string; actorLabel: string; payload: Re
       return `${e.actorLabel} ended the review link`;
     case "share.opened":
       return `${e.actorLabel} opened the review link`;
+    case "share.visited":
+      return "Someone loaded the passcode page";
+    case "share.passcode_failed":
+      return `Someone entered a wrong passcode${p.locked ? " and the link locked for them" : ""}`;
     case "version.uploaded":
       return `${e.actorLabel} uploaded${where}`;
     case "version.released":

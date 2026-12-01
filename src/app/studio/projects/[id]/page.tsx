@@ -115,9 +115,16 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         </section>
 
         <section aria-labelledby="activity" className="flex flex-col gap-4">
-          <h2 id="activity" className="text-[17px] font-semibold">
-            Activity
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="activity" className="text-[17px] font-semibold">
+              Activity
+            </h2>
+            {member.role === "owner" && (
+              <Link href={`/studio/projects/${id}/log`} className="text-[13px] text-fg-3 hover:text-fg">
+                Full log with visits and addresses →
+              </Link>
+            )}
+          </div>
           {events.length === 0 ? (
             <p className="text-[13.5px] text-fg-muted">Uploads, comments and decisions show up here.</p>
           ) : (

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ago, cardCls, Page, Title } from "@/components/studio/kit";
@@ -81,9 +82,16 @@ export default async function SharePage({ params }: { params: Promise<{ id: stri
         </section>
 
         <section aria-labelledby="activity" className="flex flex-col gap-3">
-          <h2 id="activity" className="text-[17px] font-semibold">
-            Activity
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="activity" className="text-[17px] font-semibold">
+              Activity
+            </h2>
+            {member.role === "owner" && (
+              <Link href={`/studio/projects/${share.projectId}/log?link=${id}`} className="text-[13px] text-fg-3 hover:text-fg">
+                Full log with visits and addresses →
+              </Link>
+            )}
+          </div>
           {events.length === 0 ? (
             <p className="text-[13.5px] text-fg-muted">Nothing has happened on this link yet.</p>
           ) : (

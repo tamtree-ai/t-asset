@@ -187,7 +187,7 @@ describe("identity", () => {
     await c.db.update(c.schema.studioShareSessions).set({ reviewerId: null }).where(eq(c.schema.studioShareSessions.shareId, a.share.id));
     const session = (await access.sessionFor(a.share, ok.sessionToken))!;
     expect(session.reviewer).toBeNull();
-    expect((await access.joinAsGuest(a.share, session.id)).name).toBe("Acme");
+    expect((await access.joinAsGuest(a.share, { sessionId: session.id })).name).toBe("Acme");
     expect((await access.sessionFor(a.share, ok.sessionToken))!.reviewer!.name).toBe("Acme");
   });
 });
@@ -198,5 +198,54 @@ describe("client address", () => {
     expect(access.clientIp(h({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" }))).toBe("1.2.3.4");
     expect(access.clientIp(h({ "x-real-ip": "5.6.7.8" }))).toBe("5.6.7.8");
     expect(access.clientIp(h({}))).toBeNull();
+  });
+});
+
+describe("the project log", () => {
+  const ofType = (shareId: string, type: string) => c.db.select().from(c.schema.studioEvents).where(and(eq(c.schema.studioEvents.shareId, shareId), eq(c.schema.studioEvents.type, type)));
+
+  it("logs a wrong passcode with its address, and the lock on the fifth", async () => {
+    const a = await newShare();
+    const me = ip();
+    for (let i = 0; i < 5; i++) await expect(access.unlockShare(a.token, "0000", { ip: me, ua: "Tor?" })).rejects.toThrow();
+    const failed = await ofType(a.share.id, "share.passcode_failed");
+    expect(failed).toHaveLength(5);
+    expect(failed.every((e) => e.ip === me && e.ua === "Tor?" && e.sessionId === null)).toBe(true);
+    expect(failed.filter((e) => e.payload.locked)).toHaveLength(1);
+  });
+
+  it("a sign-in carries its session and address; hooks never see them in the payload", async () => {
+    const a = await newShare();
+    const me = ip();
+    await access.unlockShare(a.token, a.passcode, { ip: me, ua: "laptop" });
+    const [opened] = await ofType(a.share.id, "share.opened");
+    const [session] = await c.db.select().from(c.schema.studioShareSessions).where(eq(c.schema.studioShareSessions.shareId, a.share.id));
+    expect(opened).toMatchObject({ sessionId: session!.id, ip: me, ua: "laptop" });
+    expect(JSON.stringify(opened!.payload)).not.toContain(me);
+  });
+
+  it("logs a passcode page load once per address per 30 minutes", async () => {
+    const a = await newShare();
+    const me = ip();
+    await access.noteGateVisit(a.share, { ip: me, ua: "Slackbot-LinkExpanding 1.0" });
+    await access.noteGateVisit(a.share, { ip: me, ua: "Slackbot-LinkExpanding 1.0" });
+    await access.noteGateVisit(a.share, { ip: ip(), ua: "phone" });
+    expect(await ofType(a.share.id, "share.visited")).toHaveLength(2);
+  });
+
+  it("lists a project's events with filters, and its browsers", async () => {
+    const log = await import("@/services/studio/log");
+    const a = await newShare();
+    const me = ip();
+    await access.noteGateVisit(a.share, { ip: me, ua: "x" });
+    await expect(access.unlockShare(a.token, "0000", { ip: me, ua: "x" })).rejects.toThrow();
+    await access.unlockShare(a.token, a.passcode, { ip: me, ua: "x" });
+    const access_ = await log.projectLog(org.orgId, t.projectId, { shareId: a.share.id, show: "access" });
+    expect(access_.entries.map((e) => e.type).sort()).toEqual(["reviewer.joined", "share.opened", "share.passcode_failed", "share.visited"].sort());
+    expect(access_.entries.every((e) => e.ip === me && e.share?.id === a.share.id)).toBe(true);
+    const sessions = await log.projectSessions(org.orgId, t.projectId, a.share.id);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({ ip: me, reviewer: "Acme" });
+    expect(await log.projectLog(org.orgId, t.projectId, { shareId: a.share.id, before: new Date(0) })).toEqual({ entries: [], more: false });
   });
 });

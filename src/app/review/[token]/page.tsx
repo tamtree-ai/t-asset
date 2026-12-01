@@ -1,10 +1,12 @@
+import { headers } from "next/headers";
+
 import { Ended } from "@/components/review/Ended";
 import { Gate } from "@/components/review/Gate";
 import { Workspace } from "@/components/review/Workspace";
 import { decrypt } from "@/lib/studio/crypto";
 import { isDigitPasscode } from "@/lib/studio/passcode";
 import type { ReviewApi } from "@/lib/studio/room-types";
-import { touchReviewer } from "@/services/studio/access";
+import { clientIp, noteGateVisit, touchReviewer } from "@/services/studio/access";
 import { getBrand } from "@/services/studio/brand";
 import { guestScope, listThreads } from "@/services/studio/comments";
 import { listDeliverables } from "@/services/studio/deliverables";
@@ -30,6 +32,8 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
 
   const clientName = await projectClientName(g.share.projectId);
   if (g.kind === "gate") {
+    const h = await headers();
+    await noteGateVisit(g.share, { ip: clientIp(h), ua: h.get("user-agent") });
     const code = decrypt(g.share.passcodeEnc);
     return <Gate token={token} studioName={brand.studioName} hasLogo={hasLogo} title={g.share.title} clientName={clientName} digits={isDigitPasscode(code)} length={code.length} />;
   }

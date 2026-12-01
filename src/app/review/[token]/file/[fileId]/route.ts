@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { getBlobStore } from "@/lib/blob";
 import { renditionOf } from "@/services/studio/files";
 import { logEvent } from "@/services/studio/events";
+import { clientIp } from "@/services/studio/access";
 import { guestState } from "@/services/studio/guest";
 import { canDownloadOriginal, findFile, SIGNED_URL_SECONDS, loadShareContent, sharePaid, watermarked, whereLabel } from "@/services/studio/room";
 
@@ -46,7 +47,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
     if (!canDownloadOriginal(g.share, found.version.status, paid)) return new Response("Downloads are turned off for this version.", { status: 403, headers: PRIVATE });
     rendition = renditionOf(file, "original");
     download = url.searchParams.get("download") === "1";
-    if (rendition) await logEvent({ orgId: g.share.orgId, projectId: g.share.projectId, shareId: g.share.id, actorLabel: g.reviewer.name, type: "file.downloaded", payload: { file: file.originalName, where: whereLabel(found), versionId: found.version.id, reviewerId: g.reviewer.id } });
+    if (rendition) await logEvent({ orgId: g.share.orgId, projectId: g.share.projectId, shareId: g.share.id, actorLabel: g.reviewer.name, type: "file.downloaded", payload: { file: file.originalName, where: whereLabel(found), versionId: found.version.id, reviewerId: g.reviewer.id }, origin: { sessionId: g.session.id, ip: clientIp(req.headers), ua: req.headers.get("user-agent") } });
   }
   if (!rendition) return new Response("Not found.", { status: 404, headers: PRIVATE });
   const target = await getBlobStore().readUrl(rendition.key, { validForS: SIGNED_URL_SECONDS, download });

@@ -2,7 +2,7 @@
 
 A client review portal for one studio: clients, projects, assets with options and versions, review links with a passcode, pinned comments on images and video frames, and approvals with a sign-off record. It runs on Vercel's free (Hobby) plan, using Neon Postgres and a private Vercel Blob store. It does no media processing: **Tamtree** makes the previews, thumbnails and watermarks (see [docs/tamtree-contract.md](docs/tamtree-contract.md)).
 
-The plan is in `../tamtree_stickstage/planning/2026-10-05-t-asset/plan.md`.
+The plan is in `../tasset-planning/2026-10-05-t-asset/plan.md`.
 
 ## Run it locally
 
@@ -47,7 +47,7 @@ Vercel's Hobby plan is for non-commercial use only. Move to Pro before sending c
 - A client with invoices can be archived, not deleted.
 - Without the app running: `pnpm invoice invoices/PD6326.json` (see [invoices/README.md](invoices/README.md)) renders the same page to PDF.
 
-The plan is in `../tamtree_stickstage/planning/2026-10-08-invoices/plan.md`. The migration is `drizzle/0001_invoices.sql`: run `pnpm db:migrate` against Neon **before** deploying this.
+The plan is in `../tasset-planning/2026-10-08-invoices/plan.md`. The migration is `drizzle/0001_invoices.sql`: run `pnpm db:migrate` against Neon **before** deploying this.
 
 ## Limits that matter
 

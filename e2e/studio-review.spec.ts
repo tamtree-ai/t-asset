@@ -333,6 +333,19 @@ test("8. the owner uploads v2, the guest compares v1 with v2 and approves with a
   await expect(page.getByText(rows[0]!.file_sha256)).toBeVisible();
 });
 
+test("8b. the owner's log shows the wrong passcode, the sign-in and the sign-off, with where they came from", async ({ page }) => {
+  await page.goto(projectUrl);
+  await page.getByRole("link", { name: /Full log with visits and addresses/ }).click();
+  await expect(page.getByRole("heading", { name: "Log", level: 1 })).toBeVisible();
+  const rows = page.getByTestId("log-row");
+  await expect(rows.filter({ hasText: "Someone entered a wrong passcode" }).first()).toBeVisible();
+  await expect(rows.filter({ hasText: "opened the review link" }).first()).toContainText(/browser [0-9A-F]{4}/);
+  await expect(rows.filter({ hasText: "approved" }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Visits and sign-ins" }).click();
+  await expect(rows.filter({ hasText: "approved" })).toHaveCount(0);
+  await expect(page.getByTestId("session-row").first()).toBeVisible();
+});
+
 test("9. a file Tamtree can't read says why, with Retry, and the storage meter counts what is stored", async ({ page }) => {
   await page.goto(projectUrl);
   await page.getByRole("button", { name: "New asset" }).click();

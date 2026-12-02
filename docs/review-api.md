@@ -1,6 +1,6 @@
 # The Review API
 
-How a tool that makes the work (tamshoot, a pipeline script) puts a version in front of a client and reads back what they said. It is generic: tasset knows clients, projects, assets, versions and comments, and nothing about skits, scenes or StickStage. Design: `planning/2026-11-08-review-loop/01-design.md` §2 in the StickStage planning repo.
+How a tool that makes the work (tamshoot, a pipeline script) puts a version in front of a client and reads back what they said. It is generic: tasset knows clients, projects, assets, versions and comments, and nothing about skits, scenes or StickStage. Design: `2026-11-08-review-loop/01-design.md` §2 in `tasset-planning` (`../tasset-planning`, symlinked into this repo).
 
 Base: `<APP_URL>/api/v1`. JSON in and out. Every call needs `Authorization: Bearer tt_live_…`, a token made in **Settings → API tokens** (shown once; only its hash is kept). A token belongs to one studio and sees nothing outside it.
 

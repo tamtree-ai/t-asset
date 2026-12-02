@@ -23,7 +23,7 @@ export async function guestState(token: string): Promise<GuestState> {
   const session = await sessionFor(share, jar.get(sessionCookieName(share.id))?.value);
   if (!session) return { kind: "gate", share };
   // A session from before guests joined at the gate, still waiting on a name: it joins now.
-  const reviewer = session.reviewer ?? (await joinAsGuest(share, session.id));
+  const reviewer = session.reviewer ?? (await joinAsGuest(share, { sessionId: session.id }));
   return { kind: "room", share, session: { ...session, reviewer }, reviewer };
 }
 

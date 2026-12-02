@@ -50,6 +50,13 @@
       "when": 1796041762124,
       "tag": "0006_no_tasset_watermark",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796098049021,
+      "tag": "0007_event_origin",
+      "breakpoints": true
     }
   ]
 }

@@ -406,6 +406,13 @@ export const studioEvents = pgTable(
     actorLabel: text("actor_label").notNull(),
     type: text("type").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    /**
+     * Where a guest did it from: the browser session (a passcode entry) and the request's address
+     * and user agent. Kept out of `payload`, which hooks receive as is; only the studio's log shows them.
+     */
+    sessionId: uuid("session_id").references(() => studioShareSessions.id, { onDelete: "set null" }),
+    ip: text("ip"),
+    ua: text("ua"),
     createdAt: createdAt(),
   },
   (t) => [

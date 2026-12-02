@@ -30,13 +30,13 @@ export async function unlockAction(token: string, passcode: string): Promise<Act
   });
 }
 
-const authorOf = (r: { id: string; name: string }): Author => ({ kind: "reviewer", reviewerId: r.id, label: r.name });
-
 async function scopeFor(token: string, versionId: string) {
   const ctx = await requireReviewer(token);
   const scope = await guestScope(ctx.share, versionId);
   if (!scope) throw new StudioError("That version isn't part of this review.");
-  return { ...ctx, scope };
+  const origin = { sessionId: ctx.session.id, ...(await meta()) };
+  const author: Author = { kind: "reviewer", reviewerId: ctx.reviewer.id, label: ctx.reviewer.name, origin };
+  return { ...ctx, scope, origin, author };
 }
 
 async function threadsFor(ctx: Awaited<ReturnType<typeof scopeFor>>): Promise<CommentView[]> {
@@ -55,7 +55,7 @@ export async function commentAction(token: string, versionId: string, input: { b
   return guard(async () => {
     const ctx = await scopeFor(token, versionId);
     await limitOrThrow("comment", ctx.reviewer.id, "commenting");
-    await addRoot(ctx.scope, authorOf(ctx.reviewer), { body: input.body, annotation: input.annotation });
+    await addRoot(ctx.scope, ctx.author, { body: input.body, annotation: input.annotation });
     return threadsFor(ctx);
   });
 }
@@ -64,7 +64,7 @@ export async function replyAction(token: string, versionId: string, input: { par
   return guard(async () => {
     const ctx = await scopeFor(token, versionId);
     await limitOrThrow("comment", ctx.reviewer.id, "commenting");
-    await addReply(ctx.scope, authorOf(ctx.reviewer), input);
+    await addReply(ctx.scope, ctx.author, input);
     return threadsFor(ctx);
   });
 }
@@ -72,7 +72,7 @@ export async function replyAction(token: string, versionId: string, input: { par
 export async function resolveAction(token: string, versionId: string, commentId: string, resolved: boolean): Promise<ActionResult<CommentView[]>> {
   return guard(async () => {
     const ctx = await scopeFor(token, versionId);
-    await setResolved(ctx.scope, commentId, ctx.reviewer.name, resolved);
+    await setResolved(ctx.scope, commentId, ctx.reviewer.name, resolved, ctx.origin);
     return threadsFor(ctx);
   });
 }
@@ -80,7 +80,7 @@ export async function resolveAction(token: string, versionId: string, commentId:
 export async function editAction(token: string, versionId: string, commentId: string, body: string): Promise<ActionResult<CommentView[]>> {
   return guard(async () => {
     const ctx = await scopeFor(token, versionId);
-    await editComment(ctx.scope, authorOf(ctx.reviewer), commentId, body);
+    await editComment(ctx.scope, ctx.author, commentId, body);
     return threadsFor(ctx);
   });
 }
@@ -88,7 +88,7 @@ export async function editAction(token: string, versionId: string, commentId: st
 export async function deleteAction(token: string, versionId: string, commentId: string): Promise<ActionResult<CommentView[]>> {
   return guard(async () => {
     const ctx = await scopeFor(token, versionId);
-    await deleteOwn(ctx.scope, authorOf(ctx.reviewer), commentId);
+    await deleteOwn(ctx.scope, ctx.author, commentId);
     return threadsFor(ctx);
   });
 }
@@ -97,7 +97,7 @@ export async function decideAction(token: string, input: DecideInput): Promise<A
   return guard(async () => {
     const ctx = await requireReviewer(token);
     const m = await meta();
-    const { status } = await decide(ctx.share, ctx.reviewer, input, m);
+    const { status } = await decide(ctx.share, ctx.reviewer, input, { ...m, sessionId: ctx.session.id });
     return { status: status as "approved" | "changes_requested" };
   });
 }

@@ -6,7 +6,7 @@
  */
 import "server-only";
 
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/db";
 import { hashToken, newToken } from "@/lib/session-token";
@@ -15,7 +15,7 @@ import { StudioError } from "@/lib/studio/errors";
 import { type LimitRule, minutesLabel, RULES, retryAfterSeconds, windowStart } from "@/lib/studio/limits";
 import { passcodeMatches } from "@/lib/studio/passcode";
 
-import { logEvent } from "./events";
+import { logEvent, type Origin } from "./events";
 import { shareState } from "./shares";
 
 export type ShareRow = typeof schema.studioShares.$inferSelect;
@@ -74,12 +74,13 @@ export async function unlockShare(token: string, passcode: string, meta: { ip: s
   if (!passcode.trim() || !passcodeMatches(passcode, decrypt(share.passcodeEnc))) {
     const r = await hit("gate", key, RULES.gate);
     const left = RULES.gate.limit - r.count;
+    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: "Someone", type: "share.passcode_failed", payload: { triesLeft: Math.max(0, left), locked: left <= 0 }, origin: meta });
     throw new StudioError(left > 0 ? `That passcode isn't right. ${left} ${left === 1 ? "try" : "tries"} left.` : `Too many wrong passcodes. Try again in ${minutesLabel(r.retryAfterS)}.`);
   }
   const sessionToken = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   const [session] = await db.insert(schema.studioShareSessions).values({ shareId: share.id, tokenHash: hashToken(sessionToken), ip: meta.ip, ua: meta.ua?.slice(0, 300) ?? null, expiresAt }).returning({ id: schema.studioShareSessions.id });
-  await joinAsGuest(share, session!.id);
+  await joinAsGuest(share, { sessionId: session!.id, ...meta });
   return { sessionToken, shareId: share.id, expiresAt };
 }
 
@@ -120,7 +121,8 @@ async function guestName(share: ShareRow): Promise<string> {
  * Ties a session to the share's guest reviewer, made on first use. Every browser that has the
  * passcode is the same reviewer, so their comments and sign-offs sit together.
  */
-export async function joinAsGuest(share: ShareRow, sessionId: string): Promise<ReviewerRow> {
+export async function joinAsGuest(share: ShareRow, origin: Origin & { sessionId: string }): Promise<ReviewerRow> {
+  const { sessionId } = origin;
   const where = and(eq(schema.studioReviewers.shareId, share.id), eq(schema.studioReviewers.email, GUEST_EMAIL));
   let [reviewer] = await db.select().from(schema.studioReviewers).where(where).limit(1);
   const firstVisit = !reviewer;
@@ -131,18 +133,38 @@ export async function joinAsGuest(share: ShareRow, sessionId: string): Promise<R
       .values({ shareId: share.id, name: await guestName(share), email: GUEST_EMAIL, lastSeenAt: new Date() })
       .onConflictDoNothing()
       .returning();
-    if (created) await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: created.name, type: "reviewer.joined", payload: { reviewerId: created.id } });
+    if (created) await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: created.name, type: "reviewer.joined", payload: { reviewerId: created.id }, origin });
     reviewer = created ?? (await db.select().from(schema.studioReviewers).where(where).limit(1))[0]!;
   }
   await db.update(schema.studioShareSessions).set({ reviewerId: reviewer.id }).where(eq(schema.studioShareSessions.id, sessionId));
   // Every open, at most once per 30 minutes (a reload loop or a shared office computer).
   if (!(await openedRecently(share.id, reviewer.id))) {
-    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: reviewer.name, type: "share.opened", payload: { reviewerId: reviewer.id, firstVisit } });
+    await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: reviewer.name, type: "share.opened", payload: { reviewerId: reviewer.id, firstVisit }, origin });
   }
   return reviewer;
 }
 
 export const SHARE_OPENED_THROTTLE_MS = 30 * 60_000;
+
+/**
+ * The passcode page was loaded, by a person or a link preview (Slack, iMessage, mail scanners).
+ * Logged at most once per address per 30 minutes for each link.
+ */
+export async function noteGateVisit(share: ShareRow, meta: { ip: string | null; ua: string | null }, now = Date.now()): Promise<void> {
+  const [recent] = await db
+    .select({ id: schema.studioEvents.id })
+    .from(schema.studioEvents)
+    .where(
+      and(
+        eq(schema.studioEvents.shareId, share.id),
+        gt(schema.studioEvents.createdAt, new Date(now - SHARE_OPENED_THROTTLE_MS)),
+        eq(schema.studioEvents.type, "share.visited"),
+        meta.ip ? eq(schema.studioEvents.ip, meta.ip) : isNull(schema.studioEvents.ip),
+      ),
+    )
+    .limit(1);
+  if (!recent) await logEvent({ orgId: share.orgId, projectId: share.projectId, shareId: share.id, actorLabel: "Someone", type: "share.visited", origin: meta });
+}
 
 async function openedRecently(shareId: string, reviewerId: string, now = Date.now()): Promise<boolean> {
   const [row] = await db

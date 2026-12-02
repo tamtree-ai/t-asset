@@ -12,14 +12,17 @@ import { db, schema } from "@/db";
 import { type Annotation, parseAnnotation, readAnnotation } from "@/lib/studio/annotation";
 import { StudioError } from "@/lib/studio/errors";
 
-import { logEvent } from "./events";
+import { logEvent, type Origin } from "./events";
 import { findVersion, loadShareContent, versionOrgScope, whereLabel } from "./room";
 import type { ShareRow } from "./access";
 
 export const BODY_MAX = 4000;
 export const EDIT_WINDOW_MS = 10 * 60 * 1000;
 
-export type Author = { kind: "member"; memberId: string; label: string } | { kind: "reviewer"; reviewerId: string; label: string };
+/** A reviewer carries where they are acting from, for the studio's log. */
+export type Author = { kind: "member"; memberId: string; label: string } | { kind: "reviewer"; reviewerId: string; label: string; origin?: Origin };
+
+const originOf = (a: Author): Origin | undefined => (a.kind === "reviewer" ? a.origin : undefined);
 
 /**
  * Where a comment lands, and who may see or add to it. `internalAllowed` is true only for the
@@ -72,7 +75,7 @@ export async function addRoot(scope: Scope, author: Author, input: { body: strin
           .returning();
         return created!;
       });
-      if (!internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: author.label, type: "comment.added", payload: { where: scope.where, commentId: row.id, versionId: scope.versionId, number: row.number, excerpt: body.slice(0, 160), byStudio: author.kind === "member" } });
+      if (!internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: author.label, type: "comment.added", payload: { where: scope.where, commentId: row.id, versionId: scope.versionId, number: row.number, excerpt: body.slice(0, 160), byStudio: author.kind === "member" }, origin: originOf(author) });
       return row;
     } catch (e) {
       const code = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code;
@@ -99,7 +102,7 @@ export async function addReply(scope: Scope, author: Author, input: { parentId: 
     .insert(schema.studioComments)
     .values({ versionId: scope.versionId, parentId: parent.id, quoteId, ...authorCols(author), authorLabel: author.label, body, internal: parent.internal })
     .returning();
-  if (!parent.internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: author.label, type: "comment.replied", payload: { where: scope.where, commentId: row!.id, parentId: parent.id, versionId: scope.versionId, number: parent.number, excerpt: body.slice(0, 160), byStudio: author.kind === "member" } });
+  if (!parent.internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: author.label, type: "comment.replied", payload: { where: scope.where, commentId: row!.id, parentId: parent.id, versionId: scope.versionId, number: parent.number, excerpt: body.slice(0, 160), byStudio: author.kind === "member" }, origin: originOf(author) });
   return row!;
 }
 
@@ -111,11 +114,11 @@ async function getInVersion(scope: Scope, commentId: string) {
 }
 
 /** Resolve or reopen a root. Anyone in the review can; the label says who. */
-export async function setResolved(scope: Scope, commentId: string, by: string, resolved: boolean) {
+export async function setResolved(scope: Scope, commentId: string, by: string, resolved: boolean, origin?: Origin) {
   const row = await getInVersion(scope, commentId);
   if (!row || row.parentId) throw new StudioError("That comment was not found.");
   await db.update(schema.studioComments).set(resolved ? { resolvedAt: new Date(), resolvedByLabel: by } : { resolvedAt: null, resolvedByLabel: null }).where(eq(schema.studioComments.id, commentId));
-  if (!row.internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: by, type: resolved ? "comment.resolved" : "comment.reopened", payload: { where: scope.where, commentId, number: row.number } });
+  if (!row.internal) await logEvent({ orgId: scope.orgId, projectId: scope.projectId, shareId: scope.shareId, actorLabel: by, type: resolved ? "comment.resolved" : "comment.reopened", payload: { where: scope.where, commentId, number: row.number }, origin });
 }
 
 function isAuthor(row: { authorMemberId: string | null; authorReviewerId: string | null }, a: Author) {
